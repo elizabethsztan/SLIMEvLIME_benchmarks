@@ -361,6 +361,157 @@ def eval_LIME_SLIME(
     return metrics
 
 
+def get_lime_equations(lime_model: LIMEPredictor, feature_names: list[str]) -> dict[str, dict]:
+    """
+    Extract LIME linear equations as human-readable strings in original feature space.
+
+    LIME fits a linear model in scaled space (StandardScaler with_mean=False):
+        y ≈ intercept + Σ coef_i * (X_i / scale_i)
+    so the effective coefficient in original space is coef_i / scale_i.
+
+    For regression : one entry with key "0".
+    For classification: one entry per class (keys "0", "1", ..., "C-1").
+
+    Returns
+    -------
+    dict mapping str(output_index) -> {"equation": str, "n_vars": int}
+    """
+    scale = lime_model.explainer.scaler.scale_
+
+    # Map external output index -> LIME explanation label key
+    if lime_model.task == "regression":
+        label_map = {0: 1}  # LIME regression stores results under key 1
+    else:
+        label_map = {lbl: lbl for lbl in sorted(lime_model.explanation.local_exp.keys())}
+
+    equations = {}
+    for ext_idx, lime_label in label_map.items():
+        if lime_label not in lime_model.explanation.local_exp:
+            equations[str(ext_idx)] = {"equation": "unavailable", "n_vars": 0}
+            continue
+
+        intercept = lime_model.explanation.intercept[lime_label]
+        coef_dict = dict(lime_model.explanation.local_exp[lime_label])
+
+        terms = []
+        n_vars = 0
+        for i in range(lime_model.n_features):
+            coef = coef_dict.get(i, 0.0)
+            if abs(coef) > 1e-10:
+                eff = coef / scale[i]
+                if eff >= 0:
+                    terms.append(f"+ {eff:.6g} * {feature_names[i]}")
+                else:
+                    terms.append(f"- {abs(eff):.6g} * {feature_names[i]}")
+                n_vars += 1
+
+        parts = [f"{intercept:.6g}"] + terms
+        equations[str(ext_idx)] = {"equation": " ".join(parts), "n_vars": n_vars}
+
+    return equations
+
+
+def pick_complexity_by_lime_vars(
+    slime_model: SymbolicModel,
+    lime_model: LIMEPredictor,
+    n_features: int,
+) -> list[int]:
+    """
+    Select per-dimension SLIME equation complexities guided by non-zero LIME variable counts.
+
+    For each output dimension, counts the number of non-zero LIME coefficients k,
+    then scans the SLIME Pareto front (ascending complexity) to find the first
+    equation whose complexity is strictly greater than k.  Falls back to the
+    highest available complexity if no such equation exists.
+
+    Parameters
+    ----------
+    slime_model : SymbolicModel with SLIME_pysr_regressor populated
+    lime_model  : fitted LIMEPredictor
+    n_features  : total number of input features
+
+    Returns
+    -------
+    List of integer complexities, one per output dimension (sorted by dim key).
+    """
+    complexities = []
+    for dim, reg in sorted(slime_model.SLIME_pysr_regressor.items()):
+        # Regression: LIME stores its single Ridge under key 1; SLIME dim 0 ↔ LIME label 1.
+        # Classification: SLIME dim i ↔ LIME class label i.
+        lime_label = 1 if lime_model.task == "regression" else dim
+
+        if lime_label in lime_model.explanation.local_exp:
+            coef_dict = dict(lime_model.explanation.local_exp[lime_label])
+            k = sum(1 for i in range(n_features) if abs(coef_dict.get(i, 0.0)) > 1e-10)
+        else:
+            k = n_features  # fallback: treat as if all features used
+
+        eqs = reg.equations_.sort_values("complexity")
+        chosen = None
+        for _, row in eqs.iterrows():
+            if int(row["complexity"]) > k:
+                chosen = int(row["complexity"])
+                break
+        if chosen is None:
+            chosen = int(eqs["complexity"].max())
+
+        complexities.append(chosen)
+
+    return complexities
+
+
+def get_slime_equations_complexity_range(slime_model: SymbolicModel) -> dict[str, dict]:
+    """
+    Return all equations on the SLIME Pareto front for each output dimension,
+    sorted by ascending complexity.
+
+    The result is a nested dict easy to read in JSON:
+        {str(dim): {str(complexity): {"equation": str, "loss": float}, ...}, ...}
+    """
+    result = {}
+    for dim, reg in sorted(slime_model.SLIME_pysr_regressor.items()):
+        eqs = reg.equations_.sort_values("complexity")
+        dim_result = {}
+        for _, row in eqs.iterrows():
+            c = int(row["complexity"])
+            dim_result[str(c)] = {
+                "equation": str(row["equation"]),
+                "loss": float(row["loss"]),
+            }
+        result[str(dim)] = dim_result
+    return result
+
+
+def get_slime_equations_at_complexity(
+    slime_model: SymbolicModel, complexities: list[int]
+) -> dict[str, dict]:
+    """
+    Extract the SLIME equation string at each specified complexity level.
+
+    Parameters
+    ----------
+    slime_model  : SymbolicModel with SLIME_pysr_regressor populated
+    complexities : per-dimension complexity values (same order as sorted dim keys)
+
+    Returns
+    -------
+    dict mapping str(dim_index) -> {"equation": str, "complexity": int, "loss": float | None}
+    """
+    equations = {}
+    for (dim, reg), c in zip(sorted(slime_model.SLIME_pysr_regressor.items()), complexities):
+        rows = reg.equations_[reg.equations_["complexity"] == c]
+        if rows.empty:
+            equations[str(dim)] = {"equation": "unavailable", "complexity": c, "loss": None}
+        else:
+            row = rows.iloc[0]
+            equations[str(dim)] = {
+                "equation": str(row["equation"]),
+                "complexity": c,
+                "loss": float(row["loss"]),
+            }
+    return equations
+
+
 def get_slime_equations(slime_model: SymbolicModel) -> dict[str, dict]:
     """
     Extract the best symbolic equation string(s) from a fitted SLIME model.
