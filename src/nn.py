@@ -67,12 +67,16 @@ def eval_model(
     X: np.ndarray,
     y: np.ndarray,
     task: str,
+    y_scaler=None,
 ) -> dict:
     """
     Evaluate model and return a metrics dict.
 
     Regression  : mse, r2, data_variance
     Classification: accuracy, data_variance
+
+    If y_scaler is provided (regression only), predictions are inverse-transformed
+    before computing metrics so that results are in the original target units.
     """
     model.eval()
     with torch.no_grad():
@@ -80,6 +84,8 @@ def eval_model(
 
     if task == "regression":
         preds_np = preds.numpy().flatten()
+        if y_scaler is not None:
+            preds_np = y_scaler.inverse_transform(preds_np.reshape(-1, 1)).flatten()
         return {
             "mse": float(mean_squared_error(y, preds_np)),
             "r2": float(r2_score(y, preds_np)),
