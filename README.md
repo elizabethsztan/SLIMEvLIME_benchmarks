@@ -98,7 +98,7 @@ Optional arguments:
 | `--epochs` | 200 | Training epochs |
 | `--lr` | 1e-3 | Learning rate |
 | `--batch_size` | 64 | Mini-batch size |
-| `--seed` | 42 | Random seed |
+| `--seed` | 290402 | Random seed |
 
 Data is cached to `datasets/{dataset}/` and the model to `models/{dataset}/`. Re-running will load from cache.
 
@@ -120,7 +120,7 @@ python scripts/train_slime_lime.py --dataset breast_cancer --J 28 --num_syn 1000
 | `--num_local_points` | 20 | Number of local points to evaluate |
 | `--num_eval_points` | 200 | Fresh evaluation points per local point |
 | `--niterations` | 400 | PySR iterations for SLIME |
-| `--seed` | 42 | Random seed |
+| `--seed` | 290402 | Random seed |
 | `--save_path` | `results` | Base output directory |
 
 Results saved to `results/{dataset}/J{J}_num_syn{N}/results.json`.
@@ -134,7 +134,7 @@ Used to analyse how neighbourhood size affects SLIME vs LIME for specific points
 ```bash
 python scripts/train_slime_lime_indepth.py \
     --dataset breast_cancer \
-    --local_point_idx 3 17 42 99 \
+    --local_point_idx 3 17 40 99 \
     --Js 8 16 32 64 128 \
     --num_syn 1000
 ```
@@ -147,7 +147,7 @@ python scripts/train_slime_lime_indepth.py \
 | `--num_syn` | 1000 | Synthetic samples per run |
 | `--num_eval_points` | 200 | Fresh evaluation points per local point |
 | `--niterations` | 400 | PySR iterations for SLIME |
-| `--seed` | 42 | Random seed |
+| `--seed` | 290402 | Random seed |
 | `--save_path` | `results_detail` | Base output directory |
 
 Results saved to `results_detail/{dataset}/results.json`.
@@ -161,7 +161,7 @@ Results saved to `results_detail/{dataset}/results.json`.
 ```json
 [
   {
-    "local_point_index": 42,
+    "local_point_index": 40,
     "local_point": [...],
     "slime_equations": {
       "0": {"equation": "x0 * sin(x3) + 0.12", "loss": 0.003},
@@ -186,7 +186,7 @@ Results saved to `results_detail/{dataset}/results.json`.
 ```json
 [
   {
-    "local_point_index": 42,
+    "local_point_index": 40,
     "local_point": [...],
     "J_sweep": [
       {
