@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 
+import joblib
 import numpy as np
 import torch
 
@@ -19,16 +20,22 @@ from src.slime_lime import (
 )
 
 
-def make_model_fn(model: MLP, task: str):
+def make_model_fn(model: MLP, task: str, scaler=None):
     """
     Wrap the MLP as a numpy-compatible callable suitable for both SLIME and LIME.
 
     Regression     : returns shape (n,)
     Classification : returns shape (n, C) softmax probabilities
+
+    If `scaler` is provided (a fitted sklearn scaler), it is applied to X before
+    the forward pass so that SLIME/LIME can operate in the original feature space
+    while the model still receives correctly-scaled input.
     """
     model.eval()
 
     def fn(X: np.ndarray) -> np.ndarray:
+        if scaler is not None:
+            X = scaler.transform(X)
         X_t = torch.tensor(X.astype(np.float32), dtype=torch.float32)
         with torch.no_grad():
             out = model(X_t)
@@ -86,7 +93,10 @@ def main():
         out_dim=config["out_dim"],
     )
     model.load_state_dict(torch.load(model_dir / "model.pth", weights_only=True))
-    model_fn = make_model_fn(model, task)
+    scaler = joblib.load(model_dir / "scaler.pkl") if config.get("scaled") else None
+    if scaler is not None:
+        print("Feature scaler loaded — will be applied inside model_fn.")
+    model_fn = make_model_fn(model, task, scaler=scaler)
 
     # ------------------------------------------------------- local points
     indices = rng.choice(len(X_train), size=args.num_local_points, replace=False)
